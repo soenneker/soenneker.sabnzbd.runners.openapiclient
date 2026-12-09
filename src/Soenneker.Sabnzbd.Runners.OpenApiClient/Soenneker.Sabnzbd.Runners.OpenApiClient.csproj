@@ -29,7 +29,7 @@
         <PackageReference Include="Soenneker.AngleSharp.Parser" Version="11.0.157" />
         <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
         <PackageReference Include="Soenneker.Kiota.Util" Version="11.0.223" />
-        <PackageReference Include="Soenneker.Managers.Runners" Version="11.0.2817" />
+        <PackageReference Include="Soenneker.Managers.Runners" Version="11.0.2818" />
         <PackageReference Include="Soenneker.OpenApi.Fixer" Version="11.0.475" />
     </ItemGroup>
 </Project>
