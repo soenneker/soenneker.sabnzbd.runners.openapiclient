@@ -270,15 +270,23 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
         {
             case JsonValueKind.Object:
             {
-                JsonProperty[] properties = element.EnumerateObject().ToArray();
-
-                if (properties.Length == 0)
+                if (element.GetPropertyCount() == 0)
                     return new JsonObject { ["type"] = "object", ["additionalProperties"] = true };
 
-                if (properties.All(property => IsDynamicKey(property.Name)))
+                bool dynamicKeys = true;
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (IsDynamicKey(property.Name))
+                        continue;
+
+                    dynamicKeys = false;
+                    break;
+                }
+
+                if (dynamicKeys)
                 {
                     JsonNode? itemSchema = null;
-                    foreach (JsonProperty property in properties)
+                    foreach (JsonProperty property in element.EnumerateObject())
                     {
                         JsonNode inferred = InferSchema(property.Value);
                         itemSchema = itemSchema == null ? inferred : MergeSchemas(itemSchema, inferred);
@@ -288,7 +296,7 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
                 }
 
                 JsonObject propertySchemas = new();
-                foreach (JsonProperty property in properties)
+                foreach (JsonProperty property in element.EnumerateObject())
                     propertySchemas[property.Name] = InferSchema(property.Value);
 
                 return new JsonObject { ["type"] = "object", ["properties"] = propertySchemas, ["additionalProperties"] = true };
@@ -319,6 +327,7 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
         }
     }
 
+    // The left side is the private accumulator. Only copy new subtrees still attached to the right side.
     private static JsonNode MergeSchemas(JsonNode left, JsonNode right)
     {
         if (left is not JsonObject leftObject || right is not JsonObject rightObject)
@@ -329,7 +338,7 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
 
         if (leftType == null)
         {
-            JsonObject result = (JsonObject)rightObject.DeepClone();
+            JsonObject result = rightObject.Parent is null ? rightObject : (JsonObject)rightObject.DeepClone();
             if (leftObject["nullable"]?.GetValue<bool>() == true)
                 result["nullable"] = true;
             return result;
@@ -337,10 +346,9 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
 
         if (rightType == null)
         {
-            JsonObject result = (JsonObject)leftObject.DeepClone();
             if (rightObject["nullable"]?.GetValue<bool>() == true)
-                result["nullable"] = true;
-            return result;
+                leftObject["nullable"] = true;
+            return leftObject;
         }
 
         if (leftType != rightType)
@@ -351,7 +359,7 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
             return new JsonObject();
         }
 
-        JsonObject merged = (JsonObject)leftObject.DeepClone();
+        JsonObject merged = leftObject;
         if (leftType == "object")
         {
             if (merged["properties"] is JsonObject mergedProperties && rightObject["properties"] is JsonObject rightProperties)
@@ -361,26 +369,34 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
                     if (propertySchema == null)
                         continue;
 
-                    mergedProperties[propertyName] = mergedProperties[propertyName] == null
-                        ? propertySchema.DeepClone()
-                        : MergeSchemas(mergedProperties[propertyName]!, propertySchema);
+                    if (mergedProperties[propertyName] is not { } current)
+                        mergedProperties[propertyName] = propertySchema.DeepClone();
+                    else
+                        MergeChild(mergedProperties, propertyName, current, propertySchema);
                 }
             }
             else if (merged["additionalProperties"] is JsonNode leftAdditional && rightObject["additionalProperties"] is JsonNode rightAdditional &&
                      leftAdditional is not JsonValue && rightAdditional is not JsonValue)
             {
-                merged["additionalProperties"] = MergeSchemas(leftAdditional, rightAdditional);
+                MergeChild(merged, "additionalProperties", leftAdditional, rightAdditional);
             }
         }
         else if (leftType == "array" && merged["items"] is JsonNode leftItems && rightObject["items"] is JsonNode rightItems)
         {
-            merged["items"] = MergeSchemas(leftItems, rightItems);
+            MergeChild(merged, "items", leftItems, rightItems);
         }
 
         if (rightObject["nullable"]?.GetValue<bool>() == true)
             merged["nullable"] = true;
 
         return merged;
+    }
+
+    private static void MergeChild(JsonObject parent, string key, JsonNode current, JsonNode incoming)
+    {
+        JsonNode merged = MergeSchemas(current, incoming);
+        if (!ReferenceEquals(current, merged))
+            parent[key] = merged;
     }
 
     private static List<FunctionDescriptor> ParseFunctionTables(IElement content)
