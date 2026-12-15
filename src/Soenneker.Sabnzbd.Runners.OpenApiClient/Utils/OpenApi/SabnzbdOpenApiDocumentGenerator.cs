@@ -22,7 +22,9 @@ namespace Soenneker.Sabnzbd.Runners.OpenApiClient.Utils.OpenApi;
 /// <inheritdoc cref="ISabnzbdOpenApiDocumentGenerator" />
 public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGenerator
 {
-    public const string DefaultDocumentationUrl = "https://sabnzbd.org/wiki/configuration/5.0/api";
+    private const string _apiVersion = "5.2";
+
+    public const string DefaultDocumentationUrl = $"https://sabnzbd.org/wiki/configuration/{_apiVersion}/api";
 
     private const string _httpClientCacheKey = nameof(SabnzbdOpenApiDocumentGenerator);
     private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
@@ -170,10 +172,10 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
             ["info"] = new JsonObject
             {
                 ["title"] = "SABnzbd API",
-                ["version"] = "5.0",
-                ["description"] = "Generated from the official SABnzbd 5.0 API reference. SABnzbd selects commands using mode and name query parameters."
+                ["version"] = _apiVersion,
+                ["description"] = $"Generated from the official SABnzbd {_apiVersion} API reference. SABnzbd selects commands using mode and name query parameters."
             },
-            ["externalDocs"] = new JsonObject { ["description"] = "Official SABnzbd 5.0 API reference", ["url"] = documentationUrl },
+            ["externalDocs"] = new JsonObject { ["description"] = $"Official SABnzbd {_apiVersion} API reference", ["url"] = documentationUrl },
             ["servers"] = new JsonArray(new JsonObject
             {
                 ["url"] = "http://localhost:8080",

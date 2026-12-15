@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Soenneker.Sabnzbd.Runners.OpenApiClient.Utils.OpenApi;
 using Soenneker.Sabnzbd.Runners.OpenApiClient.Utils.OpenApi.Abstract;
 using Soenneker.Tests.HostedUnit;
 
@@ -39,7 +40,7 @@ public sealed class SabnzbdOpenApiClientRunnerTests : HostedUnitTest
                             </div>
                             """;
 
-        string json = await _generator.GenerateFromHtml(html, "https://sabnzbd.org/wiki/configuration/5.0/api", cancellationToken: cancellationToken);
+        string json = await _generator.GenerateFromHtml(html, SabnzbdOpenApiDocumentGenerator.DefaultDocumentationUrl, cancellationToken);
         using JsonDocument document = JsonDocument.Parse(json);
 
         JsonElement root = document.RootElement;
@@ -53,6 +54,8 @@ public sealed class SabnzbdOpenApiClientRunnerTests : HostedUnitTest
         string[] modes = modeValues.EnumerateArray().Select(element => element.GetString()!).ToArray();
 
         await Assert.That(root.GetProperty("openapi").GetString()).IsEqualTo("3.0.3");
+        await Assert.That(root.GetProperty("info").GetProperty("version").GetString()).IsEqualTo("5.2");
+        await Assert.That(root.GetProperty("externalDocs").GetProperty("url").GetString()).IsEqualTo("https://sabnzbd.org/wiki/configuration/5.2/api");
         await Assert.That(apiPath.TryGetProperty("get", out _)).IsTrue();
         await Assert.That(apiPath.TryGetProperty("post", out _)).IsTrue();
         await Assert.That(modes.Contains("queue", StringComparer.Ordinal)).IsTrue();
