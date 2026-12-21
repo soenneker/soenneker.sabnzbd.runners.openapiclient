@@ -89,13 +89,28 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
 
         List<string> requestExamples = codeSamples.Where(IsApiRequestExample).Distinct(StringComparer.Ordinal).ToList();
         List<FunctionDescriptor> functions = ParseFunctionTables(content);
-        SortedSet<string> modes = CollectModes(requestExamples, functions);
+        var modes = new SortedSet<string>(StringComparer.Ordinal);
+        var parameterNames = new SortedSet<string>(StringComparer.Ordinal) { "mode", "output" };
+        foreach (string example in requestExamples)
+        {
+            IReadOnlyDictionary<string, string> values = ParseQuery(example);
+            if (values.TryGetValue("mode", out string? mode) && IsMode(mode))
+                modes.Add(mode);
+
+            foreach (string name in values.Keys)
+                if (!name.Equals("apikey", StringComparison.OrdinalIgnoreCase) && IsIdentifier(name))
+                    parameterNames.Add(name);
+        }
+
+        CollectModes(modes, functions);
 
         if (modes.Count == 0)
             throw new InvalidOperationException("No SABnzbd API modes were discovered in the documentation.");
 
         Dictionary<string, string> parameterDescriptions = ParseInputParameterTables(content);
-        SortedSet<string> parameterNames = CollectParameterNames(requestExamples, parameterDescriptions.Keys);
+        foreach (string parameter in parameterDescriptions.Keys)
+            if (IsIdentifier(parameter))
+                parameterNames.Add(parameter);
         JsonObject responseSchema = BuildResponseSchema(codeSamples);
 
         JsonObject openApiDocument = BuildOpenApiDocument(documentationUrl, modes, parameterNames, parameterDescriptions, responseSchema,
@@ -482,25 +497,15 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
         return result;
     }
 
-    private static SortedSet<string> CollectModes(IEnumerable<string> requestExamples, IEnumerable<FunctionDescriptor> functions)
+    private static void CollectModes(SortedSet<string> result, List<FunctionDescriptor> functions)
     {
-        SortedSet<string> result = new(StringComparer.Ordinal);
-        IReadOnlyCollection<FunctionDescriptor> functionCollection = functions as IReadOnlyCollection<FunctionDescriptor> ?? functions.ToArray();
-
-        foreach (string example in requestExamples)
-        {
-            IReadOnlyDictionary<string, string> values = ParseQuery(example);
-            if (values.TryGetValue("mode", out string? mode) && IsMode(mode))
-                result.Add(mode);
-        }
-
-        foreach (FunctionDescriptor function in functionCollection)
+        foreach (FunctionDescriptor function in functions)
         {
             if (function.Mode != null && IsMode(function.Mode))
                 result.Add(function.Mode);
         }
 
-        foreach (FunctionDescriptor function in functionCollection)
+        foreach (FunctionDescriptor function in functions)
         {
             if (function.Mode != null || !function.Function.Contains('/'))
                 continue;
@@ -512,30 +517,6 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
             if (aliases.Any(result.Contains))
                 result.UnionWith(aliases);
         }
-
-        return result;
-    }
-
-    private static SortedSet<string> CollectParameterNames(IEnumerable<string> requestExamples, IEnumerable<string> documentedParameters)
-    {
-        SortedSet<string> result = new(StringComparer.Ordinal) { "mode", "output" };
-
-        foreach (string example in requestExamples)
-        {
-            foreach (string name in ParseQuery(example).Keys)
-            {
-                if (!name.Equals("apikey", StringComparison.OrdinalIgnoreCase) && IsIdentifier(name))
-                    result.Add(name);
-            }
-        }
-
-        foreach (string parameter in documentedParameters)
-        {
-            if (IsIdentifier(parameter))
-                result.Add(parameter);
-        }
-
-        return result;
     }
 
     private static IReadOnlyDictionary<string, string> ParseQuery(string example)
@@ -545,11 +526,16 @@ public sealed class SabnzbdOpenApiDocumentGenerator : ISabnzbdOpenApiDocumentGen
             return new Dictionary<string, string>();
 
         Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string part in example[(queryStart + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        ReadOnlySpan<char> query = example.AsSpan(queryStart + 1);
+        foreach (Range range in query.Split('&'))
         {
-            string[] pair = part.Split('=', 2);
-            string name = DecodeQueryValue(pair[0]);
-            string value = pair.Length > 1 ? DecodeQueryValue(pair[1]) : string.Empty;
+            ReadOnlySpan<char> part = query[range];
+            if (part.IsEmpty)
+                continue;
+
+            int equals = part.IndexOf('=');
+            string name = DecodeQueryValue((equals < 0 ? part : part[..equals]).ToString());
+            string value = equals < 0 ? string.Empty : DecodeQueryValue(part[(equals + 1)..].ToString());
             result[name] = value;
         }
 
